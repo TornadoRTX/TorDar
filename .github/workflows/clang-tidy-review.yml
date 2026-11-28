@@ -20,7 +20,7 @@ jobs:
             build_type: Release
             env_cc: clang-21
             env_cxx: clang++-21
-            qt_version: 6.11.1
+            qt_version: 6.12.0
             qt_arch_aqt: linux_gcc_64
             qt_modules: qtimageformats qtmultimedia qtpositioning qtserialport
             qt_tools: ''
@@ -36,13 +36,13 @@ jobs:
     steps:
 
     - name: Checkout
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         path: source
         submodules: recursive
 
     - name: Checkout clang-tidy-review Repository
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         repository: ZedThree/clang-tidy-review
         ref: v0.20.1
@@ -86,12 +86,13 @@ jobs:
                     conan
         pip install --break-system-packages clang-tidy-review/post/clang_tidy_review
 
-    - name: Cache Conan Packages
-      uses: actions/cache@v5
+    - name: Restore Conan Packages
+      id: cache-conan
+      uses: actions/cache/restore@v6
       with:
-        path: ~/.conan2
+        path: ~/.conan2/p
         key: >-
-          build-v2-${{ matrix.conan_profile }}-${{
+          build-v3-${{ matrix.conan_profile }}-${{
             hashFiles(
               './source/conanfile.py',
               format('./source/tools/conan/profiles/{0}', matrix.conan_profile),
@@ -100,22 +101,28 @@ jobs:
           }}
 
     - name: Install Conan Packages
+      id: conan-install
       shell: pwsh
+      env:
+        CONAN_REMOTE_URL: ${{ vars.CONAN_REMOTE_URL }}
+        CONAN_REMOTE_USERNAME: ${{ secrets.CONAN_REMOTE_USERNAME }}
+        CONAN_REMOTE_PASSWORD: ${{ secrets.CONAN_REMOTE_PASSWORD }}
       run: |
-        conan config install `
-          ./source/tools/conan/profiles/${{ matrix.conan_profile }} `
-          -tf profiles
-        mkdir build
-        cd build
-        mkdir conan
-        conan install ../source/ `
-          --remote conancenter `
-          --build missing `
-          --profile:all ${{ matrix.conan_profile }} `
-          --settings:all build_type=${{ matrix.build_type }} `
-          --output-folder ./conan/ `
-          ${{ matrix.conan_package_manager }}
-        conan cache clean
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        ./source/tools/ci/conan-install.ps1 `
+          -SourceDir ./source `
+          -BuildDir ./build `
+          -BuildType ${{ matrix.build_type }} `
+          -Profile ${{ matrix.conan_profile }} `
+          -PackageManagerArgs '${{ matrix.conan_package_manager }}'
+
+    - name: Save Conan Packages
+      if: steps.conan-install.outcome == 'success' && steps.cache-conan.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.conan2/p
+        key: ${{ steps.cache-conan.outputs.cache-primary-key }}
 
     - name: Autogenerate
       shell: pwsh

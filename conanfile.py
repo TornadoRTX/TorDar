@@ -12,20 +12,20 @@ class SupercellWxConan(ConanFile):
                   "geos/3.14.1",
                   "glm/1.0.3",
                   "gtest/1.18.0",
-                  "libcurl/8.21.0",
+                  "libcurl/8.23.0",
                   "libjpeg/9f",
-                  "libpng/1.6.54",
-                  "libtiff/4.7.1",
-                  "libxml2/2.15.1",
-                  "libzip/1.11.4",
+                  "libpng/1.6.58",
+                  "libtiff/4.7.2",
+                  "libxml2/2.15.4",
+                  "libzip/1.12.1",
                   "netcdf/4.8.1",
-                  "openssl/3.6.0",
+                  "openssl/3.6.5",
                   "range-v3/cci.20240905",
                   "re2/20251105",
                   "spdlog/1.17.0",
-                  "sqlite3/3.51.0",
-                  "vulkan-loader/1.4.313.0",
-                  "zlib/1.3.1")
+                  "sqlite3/3.54.0",
+                  "vulkan-loader/1.4.357.0",
+                  "zlib/1.3.2")
     generators = ("CMakeDeps")
     default_options = {"boost/*:without_cobalt" : True,
                        "geos/*:shared"          : True,
@@ -52,7 +52,7 @@ class SupercellWxConan(ConanFile):
             self.requires("onetbb/2023.0.0")
 
         # Force dependency graph (fontconfig) to use a newer version of freetype
-        self.requires("freetype/2.14.3", force=True)
+        self.requires("freetype/2.15.0", force=True)
 
     def generate(self):
         build_folder = os.path.join(self.build_folder,

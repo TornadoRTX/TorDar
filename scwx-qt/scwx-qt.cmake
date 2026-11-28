@@ -492,6 +492,10 @@ set(SHADER_FILES gl/color.frag
 
 set(CMAKE_FILES scwx-qt.cmake)
 
+set(GIS_FILES res/config/radars_iastate.gis
+              res/config/radars_mrrl.gis
+              res/config/radars_weatherpulse.gis)
+
 set(JSON_FILES res/config/radar_sites.json)
 
 set(TS_FILES ts/scwx_en_US.ts)

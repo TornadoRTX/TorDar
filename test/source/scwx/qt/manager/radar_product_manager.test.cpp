@@ -109,4 +109,47 @@ TEST(RadarProductManager, CoordinateGenerationMatchesGeodesicReference)
                              0.5f);
 }
 
+TEST(RadarProductManager, InstanceIsCaseInsensitive)
+{
+   config::RadarSite::Initialize();
+
+   const auto upper = RadarProductManager::Instance("KLSX");
+   const auto lower = RadarProductManager::Instance("klsx");
+
+   ASSERT_NE(upper, nullptr);
+   EXPECT_EQ(upper, lower);
+   EXPECT_EQ(upper->radar_id(), "KLSX");
+}
+
+TEST(RadarProductManager, InstanceUnknownSiteIsCaseInsensitive)
+{
+   const auto upper = RadarProductManager::Instance("NHUR");
+   const auto lower = RadarProductManager::Instance("nhur");
+
+   ASSERT_NE(upper, nullptr);
+   EXPECT_EQ(upper, lower);
+   EXPECT_EQ(upper->radar_id(), "NHUR");
+}
+
+TEST(ProviderManager, NameFormatting)
+{
+   config::RadarSite::Initialize();
+
+   RadarProductManager   radarProductManager {"KLSX"};
+   const ProviderManager level2ProviderManager {
+      &radarProductManager, "KLSX", common::RadarProductGroup::Level2};
+   const ProviderManager level3ProviderManager {
+      &radarProductManager, "KLSX", common::RadarProductGroup::Level3, "N0B"};
+   const ProviderManager level2ChunksProviderManager {
+      &radarProductManager,
+      "KLSX",
+      common::RadarProductGroup::Level2,
+      "???",
+      true};
+
+   EXPECT_EQ(level2ProviderManager.name(), "KLSX, L2");
+   EXPECT_EQ(level3ProviderManager.name(), "KLSX, L3, N0B");
+   EXPECT_EQ(level2ChunksProviderManager.name(), "KLSX, L2");
+}
+
 } // namespace scwx::qt::manager
