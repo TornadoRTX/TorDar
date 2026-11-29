@@ -1,5 +1,4 @@
 #include <scwx/qt/manager/radar_product_manager.hpp>
-#include <scwx/qt/manager/provider_manager.hpp>
 #include <scwx/qt/config/radar_site.hpp>
 #include <scwx/qt/util/geographic_lib.hpp>
 #include <scwx/common/constants.hpp>

@@ -18,7 +18,6 @@ namespace scwx::qt::map
 
 static const std::string logPrefix_ = "scwx::qt::map::placefile_layer";
 static const auto        logger_    = scwx::util::Logger::Create(logPrefix_);
-
 class PlacefileLayer::Impl
 {
 public:
@@ -154,6 +153,9 @@ void PlacefileLayer::Render(
       p->placefileText_->set_thresholded(thresholded);
 
       p->placefileIcons_->set_selected_time(p->selectedTime_);
+      p->placefileIcons_->set_time_fade_enabled(
+         manager::PlacefileManager::IsGoesGlmLightningPlacefile(
+            p->placefileName_));
       p->placefileImages_->set_selected_time(p->selectedTime_);
       p->placefileLines_->set_selected_time(p->selectedTime_);
       p->placefilePolygons_->set_selected_time(p->selectedTime_);

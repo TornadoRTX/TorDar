@@ -1,11 +1,9 @@
-#include <scwx/qt/map/map_annotation_layer.hpp>
 #include <scwx/qt/map/map_widget.hpp>
 #include <scwx/qt/gl/gl.hpp>
 #include <scwx/qt/manager/font_manager.hpp>
 #include <scwx/qt/manager/hotkey_manager.hpp>
 #include <scwx/qt/manager/placefile_manager.hpp>
 #include <scwx/qt/manager/radar_product_manager.hpp>
-#include <scwx/qt/manager/timeline_manager.hpp>
 #include <scwx/qt/map/alert_layer.hpp>
 #include <scwx/qt/map/color_table_layer.hpp>
 #include <scwx/qt/map/layer_wrapper.hpp>
@@ -24,15 +22,12 @@
 #include <scwx/qt/settings/general_settings.hpp>
 #include <scwx/qt/settings/map_settings.hpp>
 #include <scwx/qt/settings/palette_settings.hpp>
-#include <scwx/qt/settings/unit_settings.hpp>
-#include <scwx/qt/types/unit_types.hpp>
 #include <scwx/qt/ui/edit_marker_dialog.hpp>
 #include <scwx/qt/util/file.hpp>
 #include <scwx/qt/util/maplibre.hpp>
 #include <scwx/qt/util/tooltip.hpp>
 #include <scwx/qt/view/overlay_product_view.hpp>
 #include <scwx/qt/view/radar_product_view_factory.hpp>
-#include <scwx/common/sites.hpp>
 #include <scwx/util/logger.hpp>
 #include <scwx/util/time.hpp>
 
@@ -42,8 +37,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 #include <backends/imgui_impl_opengl3.h>
@@ -61,18 +54,13 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
-#include <QCursor>
 #include <QContextMenuEvent>
 #include <QDebug>
 #include <QFile>
 #include <QIcon>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QResizeEvent>
 #include <QPinchGesture>
-#include <QPixmap>
 #include <QString>
 #include <QStyleHints>
 #include <QTextDocument>
@@ -223,7 +211,6 @@ public:
        placefileLayer_ {nullptr},
        markerLayer_ {nullptr},
        colorTableLayer_ {nullptr},
-       annotationLayer_ {nullptr},
        autoRefreshEnabled_ {true},
        autoUpdateEnabled_ {true},
        selectedLevel2Product_ {common::Level2Product::Unknown},
@@ -268,11 +255,6 @@ public:
 
    ~MapWidgetImpl()
    {
-      if (eraseCursorActive_ && QApplication::overrideCursor() != nullptr)
-      {
-         QApplication::restoreOverrideCursor();
-      }
-
       // Disconnect signals
       colorPaletteConnection_.disconnect();
       for (auto& connection : connections_)
@@ -324,19 +306,15 @@ public:
    void RunMousePicking();
    void ScreenCaptureCopy();
    void ScreenCaptureSaveImage();
-   void SelectNearestRadarSite(double                          latitude,
-                               double                          longitude,
-                               std::optional<types::RadarType> type);
+   void SelectNearestRadarSite(double                     latitude,
+                               double                     longitude,
+                               std::optional<std::string> type);
    void SetRadarSite(const std::string& radarSite,
                      bool               checkProductAvailability = false);
-   [[nodiscard]] QPointF EraseCursorWidgetPosition() const;
-   [[nodiscard]] int     EraseCursorRadiusPx(const QPointF& widgetPos) const;
-   void                  UpdateAnnotationCursor();
-   void                  UpdateMeasureLabels();
-   void                  UpdateColorTable(const std::string& colorPalette);
-   void                  UpdateColorTable(
-                       const std::string&                             colorPalette,
-                       const std::shared_ptr<view::RadarProductView>& radarProductView);
+   void UpdateColorTable(const std::string& colorPalette);
+   void UpdateColorTable(
+      const std::string&                             colorPalette,
+      const std::shared_ptr<view::RadarProductView>& radarProductView);
    void UpdateLoadedStyle();
    bool UpdateStoredMapParameters();
    void CheckLevel3Availability();
@@ -397,15 +375,13 @@ public:
       manager::PlacefileManager::Instance()};
    std::shared_ptr<manager::RadarProductManager> radarProductManager_;
 
-   std::shared_ptr<RadarProductLayer>         radarProductLayer_;
-   std::shared_ptr<OverlayLayer>              overlayLayer_;
-   std::shared_ptr<OverlayProductLayer>       overlayProductLayer_ {nullptr};
-   std::shared_ptr<PlacefileLayer>            placefileLayer_;
-   std::shared_ptr<MarkerLayer>               markerLayer_;
-   std::shared_ptr<ColorTableLayer>           colorTableLayer_;
-   std::shared_ptr<RadarSiteLayer>            radarSiteLayer_ {nullptr};
-   std::shared_ptr<MapAnnotationLayer>        annotationLayer_;
-   std::unordered_map<std::uint64_t, QLabel*> measureLabels_ {};
+   std::shared_ptr<RadarProductLayer>   radarProductLayer_;
+   std::shared_ptr<OverlayLayer>        overlayLayer_;
+   std::shared_ptr<OverlayProductLayer> overlayProductLayer_ {nullptr};
+   std::shared_ptr<PlacefileLayer>      placefileLayer_;
+   std::shared_ptr<MarkerLayer>         markerLayer_;
+   std::shared_ptr<ColorTableLayer>     colorTableLayer_;
+   std::shared_ptr<RadarSiteLayer>      radarSiteLayer_ {nullptr};
 
    std::list<std::shared_ptr<PlacefileLayer>> placefileLayers_ {};
 
@@ -416,8 +392,6 @@ public:
    common::Level2Product selectedLevel2Product_;
 
    bool hasMouse_ {false};
-   bool eraseCursorActive_ {false};
-   int  eraseCursorRadiusPx_ {-1};
    bool isPainting_ {false};
    bool lastItemPicked_ {false};
 
@@ -485,7 +459,6 @@ MapWidget::MapWidget(std::size_t                    id,
    }
 
    setFocusPolicy(Qt::StrongFocus);
-   setMouseTracking(true);
 
    // Avoid Qt dispatching a context menu during the right-button press; that
    // would run a blocking QMenu in MainWindow and steal the right-drag
@@ -1366,7 +1339,6 @@ void MapWidget::SelectTime(std::chrono::system_clock::time_point time)
 void MapWidget::SetActive(bool isActive)
 {
    p->context_->settings().isActive_ = isActive;
-   p->UpdateAnnotationCursor();
    QMetaObject::invokeMethod(
       this, static_cast<void (QWidget::*)()>(&QWidget::update));
 }
@@ -1415,23 +1387,17 @@ void MapWidget::SetMapLocation(double latitude,
          auto& generalSettings = settings::GeneralSettings::Instance();
 
          // Find the nearest radar
-         std::optional<types::RadarType> type = std::nullopt;
+         std::optional<std::string> type = std::nullopt;
 
          if (generalSettings.auto_navigate_to_wsr88d_only().GetValue())
          {
             // Find the nearest WSR-88D radar
-            type = types::RadarType::WSR88D;
+            type = "wsr88d";
          }
 
          // Find the nearest radar
-         const bool isArchiveMode =
-            manager::TimelineManager::Instance()->GetViewType() ==
-            types::MapTime::Archive;
-         const bool includeDown           = isArchiveMode;
-         const bool includeDecommissioned = isArchiveMode;
          const std::shared_ptr<config::RadarSite> nearestRadarSite =
-            config::RadarSite::FindNearest(
-               latitude, longitude, type, includeDown, includeDecommissioned);
+            config::RadarSite::FindNearest(latitude, longitude, type);
 
          // If found, select it
          if (nearestRadarSite != nullptr)
@@ -1677,20 +1643,6 @@ void MapWidgetImpl::AddLayers()
          AddLayer(customLayer.type_, customLayer.description_, before);
       }
    }
-
-   if (annotationLayer_ == nullptr)
-   {
-      annotationLayer_ = std::make_shared<MapAnnotationLayer>(glContext_);
-      QObject::connect(annotationLayer_.get(),
-                       &MapAnnotationLayer::ToolChanged,
-                       widget_,
-                       [this](MapAnnotationTool /*tool*/)
-                       { UpdateAnnotationCursor(); });
-   }
-   AddLayer("scwx.map.annotations", annotationLayer_, "");
-   UpdateAnnotationCursor();
-
-   Q_EMIT widget_->MapAnnotationLayerReady();
 
    // Color table layer is omitted when there is no radar product view, but
    // map context can still hold bottom margin from a previous site; clear it.
@@ -1941,13 +1893,11 @@ bool MapWidget::event(QEvent* e)
 void MapWidget::enterEvent(QEnterEvent* /* ev */)
 {
    p->hasMouse_ = true;
-   p->UpdateAnnotationCursor();
 }
 
 void MapWidget::leaveEvent(QEvent* /* ev */)
 {
    p->hasMouse_ = false;
-   p->UpdateAnnotationCursor();
 }
 
 void MapWidget::contextMenuEvent(QContextMenuEvent* event)
@@ -1961,7 +1911,6 @@ void MapWidget::keyPressEvent(QKeyEvent* ev)
    if (p->hotkeyManager_->HandleKeyPress(ev))
    {
       ev->accept();
-      return;
    }
 }
 
@@ -1994,18 +1943,8 @@ void MapWidget::mousePressEvent(QMouseEvent* ev)
       return;
    }
 
-   if (ev->type() == QEvent::Type::MouseButtonPress &&
-       ev->button() == Qt::MouseButton::LeftButton &&
-       p->annotationLayer_ != nullptr &&
-       (ev->modifiers() & Qt::KeyboardModifier::ControlModifier) == 0 &&
-       p->annotationLayer_->tool() != MapAnnotationTool::None)
-   {
-      p->annotationLayer_->HandleMousePress(p->map_, ev->position());
-      ev->accept();
-      return;
-   }
-
    p->CancelPaneContextMenuDebounce();
+
    if (ev->type() == QEvent::Type::MouseButtonPress)
    {
       if (ev->buttons() ==
@@ -2021,13 +1960,10 @@ void MapWidget::mousePressEvent(QMouseEvent* ev)
       {
          auto& generalSettings = settings::GeneralSettings::Instance();
 
-         // Select nearest radar on middle click
-         std::optional<types::RadarType> type = std::nullopt;
-
+         std::optional<std::string> type = std::nullopt;
          if (generalSettings.auto_navigate_to_wsr88d_only().GetValue())
          {
-            // Select nearest WSR-88D radar on middle click
-            type = types::RadarType::WSR88D;
+            type = "wsr88d";
          }
 
          auto coordinate = p->map_->coordinateForPixel(p->lastPos_);
@@ -2072,7 +2008,6 @@ void MapWidget::mouseDoubleClickEvent(QMouseEvent* ev)
       p->suppressContextMenuOnNextRightRelease_ = true;
    }
 
-   p->UpdateAnnotationCursor();
    ev->accept();
 }
 
@@ -2082,40 +2017,6 @@ void MapWidget::mouseMoveEvent(QMouseEvent* ev)
    {
       p->lastPos_       = ev->position();
       p->lastGlobalPos_ = ev->globalPosition();
-      ev->accept();
-      return;
-   }
-
-   // Ctrl + left-drag: cancel any in-progress annotation interaction and pan
-   // the map instead of drawing.
-   if (ev->buttons() == Qt::MouseButton::LeftButton &&
-       (ev->modifiers() & Qt::KeyboardModifier::ControlModifier) != 0)
-   {
-      if (p->annotationLayer_ != nullptr)
-      {
-         p->annotationLayer_->CancelInteraction();
-      }
-      const QPointF delta = ev->position() - p->lastPos_;
-      if (!delta.isNull())
-      {
-         p->map_->moveBy(delta);
-      }
-      p->lastPos_       = ev->position();
-      p->lastGlobalPos_ = ev->globalPosition();
-      p->UpdateAnnotationCursor();
-      ev->accept();
-      return;
-   }
-
-   if (ev->buttons() == Qt::MouseButton::LeftButton &&
-       p->annotationLayer_ != nullptr &&
-       p->annotationLayer_->IsActivelyDrawing() &&
-       (ev->modifiers() & Qt::KeyboardModifier::ControlModifier) == 0)
-   {
-      p->annotationLayer_->HandleMouseMove(p->map_, ev->position());
-      p->lastPos_       = ev->position();
-      p->lastGlobalPos_ = ev->globalPosition();
-      p->UpdateAnnotationCursor();
       ev->accept();
       return;
    }
@@ -2152,7 +2053,6 @@ void MapWidget::mouseMoveEvent(QMouseEvent* ev)
 
    p->lastPos_       = ev->position();
    p->lastGlobalPos_ = ev->globalPosition();
-   p->UpdateAnnotationCursor();
    ev->accept();
 }
 
@@ -2160,14 +2060,6 @@ void MapWidget::mouseReleaseEvent(QMouseEvent* ev)
 {
    p->lastPos_       = ev->position();
    p->lastGlobalPos_ = ev->globalPosition();
-
-   // Let annotation tools see left-button release when a tool is active.
-   if (ev->button() == Qt::MouseButton::LeftButton &&
-       p->annotationLayer_ != nullptr && p->map_ != nullptr &&
-       p->annotationLayer_->tool() != MapAnnotationTool::None)
-   {
-      p->annotationLayer_->HandleMouseRelease(p->map_, ev->position());
-   }
 
    if (ev->button() == Qt::MouseButton::RightButton)
    {
@@ -2197,181 +2089,6 @@ void MapWidget::mouseReleaseEvent(QMouseEvent* ev)
    ev->accept();
 }
 
-std::shared_ptr<MapAnnotationLayer> MapWidget::map_annotation_layer() const
-{
-   return p->annotationLayer_;
-}
-
-void MapWidget::SyncEraseCursor()
-{
-   p->UpdateAnnotationCursor();
-}
-
-void MapWidget::resizeEvent(QResizeEvent* event)
-{
-   QOpenGLWidget::resizeEvent(event);
-   p->UpdateAnnotationCursor();
-}
-
-QPointF MapWidgetImpl::EraseCursorWidgetPosition() const
-{
-   const QPointF widgetPos = widget_->mapFromGlobal(QCursor::pos());
-   if (QRectF {widget_->rect()}.contains(widgetPos))
-   {
-      return widgetPos;
-   }
-   return lastPos_;
-}
-
-int MapWidgetImpl::EraseCursorRadiusPx(const QPointF& widgetPos) const
-{
-   if (map_ == nullptr || annotationLayer_ == nullptr)
-   {
-      return kFallbackEraseCursorRadiusPx;
-   }
-
-   // Brush size is ground diameter; ring radius is half that, in screen pixels.
-   const double radiusM = annotationLayer_->style().strokeWidthM.value() * 0.5;
-   const double mpp = util::maplibre::MetersPerPixelAt(map_, widgetPos).value();
-   if (mpp <= 0.0)
-   {
-      return kFallbackEraseCursorRadiusPx;
-   }
-
-   const int radiusPx = static_cast<int>(std::round(radiusM / mpp));
-   // Cap ring size on tiny panes; erase pick still uses full `strokeWidthM`.
-   const int maxPx =
-      static_cast<int>(0.5 * std::min(widget_->width(), widget_->height()));
-   return std::clamp(radiusPx, 2, maxPx);
-}
-
-void MapWidgetImpl::UpdateAnnotationCursor()
-{
-   const bool showErase =
-      context_->settings().isActive_ && annotationLayer_ != nullptr &&
-      annotationLayer_->tool() == MapAnnotationTool::Erase &&
-      (hasMouse_ || widget_->underMouse());
-
-   if (showErase)
-   {
-      constexpr int kRadiusRebuildThresholdPx {2};
-
-      const int  radiusPx = EraseCursorRadiusPx(EraseCursorWidgetPosition());
-      const bool radiusChanged =
-         !eraseCursorActive_ ||
-         std::abs(radiusPx - eraseCursorRadiusPx_) >= kRadiusRebuildThresholdPx;
-
-      if (!eraseCursorActive_ || radiusChanged)
-      {
-         const QCursor eraseCursor = CreateEraseCursor(radiusPx);
-         if (QApplication::overrideCursor() == nullptr)
-         {
-            QApplication::setOverrideCursor(eraseCursor);
-         }
-         else
-         {
-            QApplication::changeOverrideCursor(eraseCursor);
-         }
-         eraseCursorActive_   = true;
-         eraseCursorRadiusPx_ = radiusPx;
-      }
-      return;
-   }
-
-   if (eraseCursorActive_)
-   {
-      if (QApplication::overrideCursor() != nullptr)
-      {
-         QApplication::restoreOverrideCursor();
-      }
-      eraseCursorActive_   = false;
-      eraseCursorRadiusPx_ = -1;
-   }
-}
-
-void MapWidgetImpl::UpdateMeasureLabels()
-{
-   if (annotationLayer_ == nullptr || map_ == nullptr)
-   {
-      for (auto& [id, label] : measureLabels_)
-      {
-         static_cast<void>(id);
-         if (label != nullptr)
-         {
-            label->hide();
-            label->deleteLater();
-         }
-      }
-      measureLabels_.clear();
-      return;
-   }
-
-   const auto overlays = annotationLayer_->GetMeasurementOverlays();
-   std::unordered_set<std::uint64_t> activeIds;
-   activeIds.reserve(overlays.size());
-
-   for (const auto& overlay : overlays)
-   {
-      activeIds.insert(overlay.id);
-
-      QLabel*& label = measureLabels_[overlay.id];
-      if (label == nullptr)
-      {
-         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-         label = new QLabel(widget_);
-         label->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-         label->setStyleSheet(
-            QStringLiteral("background-color: rgba(32, 37, 43, 220);"
-                           "color: white;"
-                           "border: 1px solid rgba(255,255,255,48);"
-                           "border-radius: 6px;"
-                           "padding: 2px 6px;"));
-      }
-
-      const QString labelText =
-         FormatMeasurementDistance(overlay.distanceM.value());
-      if (label->text() != labelText)
-      {
-         label->setText(labelText);
-         label->adjustSize();
-      }
-
-      const QPointF anchorPoint = map_->pixelForCoordinate(
-         {overlay.labelAnchor.latitude_, overlay.labelAnchor.longitude_});
-      const int x =
-         static_cast<int>(std::round(anchorPoint.x())) - label->width() / 2;
-      const int y =
-         static_cast<int>(std::round(anchorPoint.y())) - label->height() - 14;
-
-      if (x + label->width() < 0 || y + label->height() < 0 ||
-          x > widget_->width() || y > widget_->height())
-      {
-         label->hide();
-         continue;
-      }
-
-      label->move(x, y);
-      label->show();
-      label->raise();
-   }
-
-   for (auto it = measureLabels_.begin(); it != measureLabels_.end();)
-   {
-      if (activeIds.contains(it->first))
-      {
-         ++it;
-         continue;
-      }
-
-      if (it->second != nullptr)
-      {
-         it->second->hide();
-         it->second->deleteLater();
-      }
-      it = measureLabels_.erase(it);
-   }
-}
-
 void MapWidget::wheelEvent(QWheelEvent* ev)
 {
    if (p->map_ == nullptr)
@@ -2391,7 +2108,6 @@ void MapWidget::wheelEvent(QWheelEvent* ev)
    }
 
    p->map_->scaleBy(1 + factor, ev->position());
-   p->UpdateAnnotationCursor();
 
    ev->accept();
 }
@@ -2556,7 +2272,6 @@ void MapWidget::paintGL()
    p->map_->setOpenGLFramebufferObject(defaultFramebufferObject(),
                                        size() * pixelRatio());
    p->map_->render();
-   p->UpdateMeasureLabels();
 
    // ImGui tool tip code
    // Setup ImGui Frame
@@ -2975,6 +2690,34 @@ void MapWidgetImpl::RadarProductViewConnect()
                   {radarSite->latitude(), radarSite->longitude()});
             }
 
+            if (placefileManager_ != nullptr)
+            {
+               bool useRadarScanRange = false;
+
+               if (radarProductView->GetRadarProductGroup() ==
+                   common::RadarProductGroup::Level2)
+               {
+                  useRadarScanRange =
+                     common::GetLevel2Product(
+                        radarProductView->GetRadarProductName()) ==
+                     common::Level2Product::Reflectivity;
+               }
+               else if (radarProductView->GetRadarProductGroup() ==
+                        common::RadarProductGroup::Level3)
+               {
+                  useRadarScanRange =
+                     common::GetLevel3CategoryByProduct(
+                        common::GetLevel3ProductByAwipsId(
+                           radarProductView->GetRadarProductName())) ==
+                     common::Level3ProductCategory::Reflectivity;
+               }
+
+               placefileManager_->SetRadarScanRange(
+                  useRadarScanRange ?
+                     std::optional<float> {radarProductView->range()} :
+                     std::nullopt);
+            }
+
             widget_->update();
             Q_EMIT widget_->RadarSweepUpdated();
          },
@@ -3104,17 +2847,11 @@ void MapWidgetImpl::ScreenCaptureSaveImage()
       });
 }
 
-void MapWidgetImpl::SelectNearestRadarSite(double latitude,
-                                           double longitude,
-                                           std::optional<types::RadarType> type)
+void MapWidgetImpl::SelectNearestRadarSite(double                     latitude,
+                                           double                     longitude,
+                                           std::optional<std::string> type)
 {
-   const bool isArchiveMode =
-      manager::TimelineManager::Instance()->GetViewType() ==
-      types::MapTime::Archive;
-   const bool includeDown           = isArchiveMode;
-   const bool includeDecommissioned = isArchiveMode;
-   const auto radarSite             = config::RadarSite::FindNearest(
-      latitude, longitude, type, includeDown, includeDecommissioned);
+   auto radarSite = config::RadarSite::FindNearest(latitude, longitude, type);
 
    if (radarSite != nullptr)
    {
@@ -3126,25 +2863,21 @@ void MapWidgetImpl::SetRadarSite(const std::string& radarSite,
                                  bool               checkProductAvailability)
 {
    // Set the radar site in the context
-   const std::string canonicalRadarSite =
-      common::GetCanonicalRadarId(radarSite);
-   const auto newRadarSite = config::RadarSite::Get(canonicalRadarSite);
-   context_->set_radar_site(newRadarSite);
+   context_->set_radar_site(config::RadarSite::Get(radarSite));
 
    const std::shared_ptr<config::RadarSite> currentRadarSite =
       radarProductManager_ != nullptr ? radarProductManager_->radar_site() :
                                         nullptr;
 
    // Check if radar site has changed
-   if ((currentRadarSite == nullptr && !canonicalRadarSite.empty()) ||
-       (currentRadarSite != nullptr &&
-        canonicalRadarSite != currentRadarSite->id()))
+   if ((currentRadarSite == nullptr && !radarSite.empty()) ||
+       (currentRadarSite != nullptr && radarSite != currentRadarSite->id()))
    {
       // Disconnect signals from old RadarProductManager
       RadarProductManagerDisconnect();
 
       // Update views
-      if (canonicalRadarSite.empty())
+      if (radarSite.empty())
       {
          radarProductManager_.reset();
          context_->overlay_product_view()->set_radar_product_manager(nullptr);
@@ -3155,8 +2888,7 @@ void MapWidgetImpl::SetRadarSite(const std::string& radarSite,
       }
 
       // Set new RadarProductManager
-      radarProductManager_ =
-         manager::RadarProductManager::Instance(canonicalRadarSite);
+      radarProductManager_ = manager::RadarProductManager::Instance(radarSite);
       context_->overlay_product_view()->set_radar_product_manager(
          radarProductManager_);
 

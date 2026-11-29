@@ -1,5 +1,4 @@
 #include <scwx/qt/main/program_options.hpp>
-#include <scwx/util/environment.hpp>
 #include <scwx/util/logger.hpp>
 
 #include <sstream>
@@ -75,22 +74,6 @@ void HandleArguments(bool& exit)
 
       PrintHelp();
       exit = true;
-   }
-
-   if (!programOptions_.level2Provider_.empty())
-   {
-      // Set environment variable for level 2 provider URL, which will be read
-      // by the data provider factory when creating the provider instance.
-      scwx::util::SetEnvironment("SCWX_LEVEL2_DATA_PROVIDER_URL",
-                                 programOptions_.level2Provider_);
-   }
-
-   if (!programOptions_.level3Provider_.empty())
-   {
-      // Set environment variable for level 3 provider URL, which will be read
-      // by the data provider factory when creating the provider instance.
-      scwx::util::SetEnvironment("SCWX_LEVEL3_DATA_PROVIDER_URL",
-                                 programOptions_.level3Provider_);
    }
 
    if (!programOptions_.unrecognizedArgs_.empty())
